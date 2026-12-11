@@ -8,11 +8,11 @@
   :root{--bg:#0b0f14;--card:#131a22;--line:#22303d;--text:#e6edf3;--muted:#8b9bab;
         --accent:#8dc647;--warn:#e3b341;--bad:#f85149;--good:#3fb950}
   *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);
-    font:15px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-  header{padding:28px 20px 8px;max-width:980px;margin:auto}
-  h1{margin:0;font-size:30px} h1 span{color:var(--accent)}
-  .sub{color:var(--muted);margin-top:4px}
-  main{max-width:980px;margin:auto;padding:16px 20px 48px}
+    font:16.5px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{padding:32px 40px 8px;max-width:1600px;margin:auto}
+  h1{margin:0;font-size:34px} h1 span{color:var(--accent)}
+  .sub{color:var(--muted);margin-top:4px;max-width:1100px;font-size:16px}
+  main{max-width:1600px;margin:auto;padding:16px 40px 48px}
   .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
         padding:18px;margin:14px 0}
   .row{display:flex;gap:10px;flex-wrap:wrap}
@@ -37,7 +37,33 @@
   .stat b{font-size:19px;display:block}
   code{color:var(--accent);word-break:break-all}
   .err{color:var(--bad)} details{margin-top:8px} summary{cursor:pointer;color:var(--muted)}
-  footer{max-width:980px;margin:auto;padding:0 20px 30px;color:var(--muted);font-size:13px}
+  footer{max-width:1600px;margin:auto;padding:0 40px 30px;color:var(--muted);font-size:13px}
+  /* Wide desktop: two-column result so the screen is used, not a narrow strip */
+  .result-grid{display:grid;grid-template-columns:1fr;gap:0 20px;align-items:start}
+  .result-grid .card{margin:14px 0}
+  #spark{width:100%;max-width:560px;height:auto}
+  @media (min-width:1200px){
+    body{font-size:18.5px}
+    h1{font-size:42px} .sub{font-size:19px}
+    h2{font-size:32px} h3{font-size:23px}
+    input,select,button{font-size:18px;padding:14px 16px}
+    .chips button{font-size:15.5px;padding:8px 16px}
+    .muted{font-size:15.5px}
+    .result-grid{grid-template-columns:minmax(560px,5fr) 7fr}
+    .scorewrap{gap:28px}
+    .gauge{width:215px;height:215px;flex:none}
+    .gauge div{width:172px;height:172px}
+    .gauge b{font-size:56px}
+    .grid{grid-template-columns:repeat(2,1fr)}
+    .stat b{font-size:27px}
+    table{font-size:17px} td,th{padding:9px 10px}
+    .card{padding:24px}
+    .bar{height:12px}
+  }
+  @media (max-width:760px){
+    header{padding:24px 18px 8px} main{padding:12px 18px 40px}
+    footer{padding:0 18px 26px} h1{font-size:27px}
+  }
 </style>
 </head>
 <body>
@@ -149,6 +175,7 @@ function render(d) {
   const unavail = d.unavailable.length
     ? `<p class="muted">Unavailable (not guessed): ${d.unavailable.map(esc).join("; ")}</p>` : "";
   $("#result").innerHTML = `
+  <div class="result-grid">
   <div class="card">
     <div class="scorewrap">
       <div class="gauge" style="--v:${s.score};--c:${color}">
@@ -165,7 +192,7 @@ function render(d) {
           <button class="ghost" id="addwatch">👁 Watch this token</button>
         </div>
       </div>
-      <canvas id="spark" width="300" height="90"></canvas>
+      <canvas id="spark" width="560" height="160"></canvas>
     </div>
     <div class="grid" style="margin-top:14px">
       <div class="stat"><span class="muted">Price</span><b>$${Number(d.token.price_usd).toPrecision(5)}</b></div>
@@ -175,6 +202,7 @@ function render(d) {
     </div>
     ${unavail}
   </div>
+  <div>
   <div class="card"><h3 style="margin-top:0">Risk score breakdown</h3>${parts}
     <p class="muted">Formula documented in the README. Missing fields are
     excluded and weights renormalised — never filled with guesses.</p></div>
@@ -185,6 +213,8 @@ function render(d) {
       ${Object.entries(d.sources).map(([k, v]) =>
         `<p class="muted">${esc(k)}: <code>${esc(v)}</code></p>`).join("")}
     </details>
+  </div>
+  </div>
   </div>`;
   sparkline($("#spark"), d.ohlcv);
   $("#export").onclick = () => {
