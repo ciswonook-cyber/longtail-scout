@@ -9,7 +9,7 @@ came from**. Fields the API doesn't return are reported as unavailable —
 never guessed. Add tokens to the watchlist and the agent re-checks them on
 an interval, flagging score, price and liquidity changes.
 
-![BONK due diligence](docs/screenshots/bonk-dd.png)
+![BONK due diligence via official CoinGecko Analyst API](docs/screenshots/bonk-coingecko-live.png)
 ![Brand-new small token flagged HIGH risk](docs/screenshots/small-token-dd.png)
 
 ## Why

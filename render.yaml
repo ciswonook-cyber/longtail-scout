@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: longtail-scout
+    env: python
+    plan: free
+    buildCommand: "true"
+    startCommand: python3 app/server.py
+    envVars:
+      - key: COINGECKO_PLAN
+        value: pro
+      - key: COINGECKO_API_KEY
+        sync: false
