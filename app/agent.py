@@ -76,15 +76,50 @@ def _get_json(url: str, headers: dict, ttl: int = CACHE_TTL):
     return data
 
 
+def _get_json_connector(url: str, ttl: int = CACHE_TTL):
+    """GET via the Muse custom.coingecko connector (local verification
+    only). The real key stays in the Secure Vault; a surrogate header is
+    swapped in by the connector proxy for registered hosts. Never used
+    in deployed builds — those read COINGECKO_API_KEY from the server env."""
+    now = time.time()
+    hit = _cache.get(url)
+    if hit and now - hit[0] < ttl:
+        return hit[1]
+    sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+    from dynamic_credentials import add_surrogate_to_request, read_json_response
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            raise RuntimeError("redirect refused, verify the endpoint")
+
+    req = urllib.request.Request(url, headers={"Accept": "application/json"})
+    add_surrogate_to_request(
+        req, "custom.coingecko",
+        allowed_hosts=["pro-api.coingecko.com", "api.coingecko.com"],
+    )
+    try:
+        with urllib.request.build_opener(NoRedirect()).open(req, timeout=25) as resp:
+            data = read_json_response(resp)
+    except urllib.error.HTTPError as e:
+        body = e.read().decode("utf-8", "replace")[:400]
+        raise ApiError(e.code, body, url) from e
+    except urllib.error.URLError as e:
+        raise ApiError(0, str(e.reason), url) from e
+    _cache[url] = (now, data)
+    return data
+
+
 @dataclass
 class DataClient:
-    """CoinGecko-first client. plan: 'pro' | 'demo' | 'keyless'."""
+    """CoinGecko-first client. plan: 'pro' | 'demo' | 'connector' | 'keyless'."""
 
     api_key: str = ""
     plan: str = "keyless"
 
     @classmethod
     def from_env(cls) -> "DataClient":
+        if os.environ.get("COINGECKO_VIA_CONNECTOR", "").strip() == "1":
+            return cls("", "connector")
         key = os.environ.get("COINGECKO_API_KEY", "").strip()
         plan = os.environ.get("COINGECKO_PLAN", "pro").strip().lower()
         if not key:
@@ -95,11 +130,14 @@ class DataClient:
     def source_label(self) -> str:
         return {
             "pro": "CoinGecko API (Analyst/Pro key)",
+            "connector": "CoinGecko API (Analyst key via secure connector)",
             "demo": "CoinGecko API (Demo key)",
             "keyless": "GeckoTerminal public API (keyless fallback — add a CoinGecko key for holders + security fields)",
         }[self.plan]
 
     def _cg(self, path: str):
+        if self.plan == "connector":
+            return _get_json_connector(CG_PRO + path)
         if self.plan == "pro":
             return _get_json(CG_PRO + path, {"x-cg-pro-api-key": self.api_key})
         if self.plan == "demo":

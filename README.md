@@ -56,6 +56,11 @@ Live examples from development (11 Dec 2026, keyless fallback):
 BONK **30 MODERATE**, WIF **25 MODERATE**, a same-day pump.fun token
 **70 HIGH**. Full memos in [`docs/`](docs/).
 
+Verified with the official CoinGecko Analyst key (11 Dec 2026):
+BONK memo at **100/100 score weight from live fields**, including exact
+top-10 holder concentration (40.4%) from the Analyst-only
+`top_holders` endpoint — see `docs/sample-memo-bonk-coingecko.md`.
+
 ## How CoinGecko API is used
 
 CoinGecko's onchain API (network `solana`) is the core data source. The
