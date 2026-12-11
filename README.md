@@ -124,6 +124,18 @@ app/static/index.html single-page UI (gauge, breakdown, pools, watchlist)
 docs/                 sample memos from live runs + screenshots
 ```
 
+## Deploy your own
+
+One click on Render (free tier, no card): the included `render.yaml`
+blueprint starts `python3 app/server.py` with `PORT` from the host.
+Public mode is safe by default — keyless fallback + BYOK in the UI.
+To serve the full CoinGecko path, set `COINGECKO_API_KEY` in the host's
+environment settings yourself; never commit a real key.
+
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ciswonook-cyber/longtail-scout)
+
+Demo video (1:47): [`docs/demo.mp4`](docs/demo.mp4).
+
 ## Honest limits
 
 - The score is a heuristic over market/security signals, not a safety

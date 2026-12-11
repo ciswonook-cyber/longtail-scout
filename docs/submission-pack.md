@@ -58,10 +58,10 @@ demo video (≤3 min). Do not submit until all three are live and checked.
 
 ## Remaining checklist
 
-- [ ] Cis: Superteam account + CoinGecko Analyst access form
+- [x] Cis: Superteam account + CoinGecko Analyst access form
       (form closes 13 Dec 2026 06:59 WIB; submit deadline 16 Dec 06:59 WIB)
-- [ ] Test full CoinGecko path + top_holders with the Analyst key
-- [ ] Push public GitHub repo, verify README renders + screenshots load
+- [x] Test full CoinGecko path + top_holders with the Analyst key
+- [x] Push public GitHub repo (github.com/ciswonook-cyber/longtail-scout), verify README renders + screenshots load
 - [ ] Deploy live demo, verify from a clean browser
-- [ ] Record demo video from script above, upload, check playback
+- [x] Record demo video (docs/demo.mp4, 1:47) — upload still pending
 - [ ] Submit AI Agents track form with links above; screenshot confirmation
