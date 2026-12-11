@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Longtail Scout — Solana Token Due-Diligence Agent</title>
+<style>
+  :root{--bg:#0b0f14;--card:#131a22;--line:#22303d;--text:#e6edf3;--muted:#8b9bab;
+        --accent:#8dc647;--warn:#e3b341;--bad:#f85149;--good:#3fb950}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--text);
+    font:15px/1.55 -apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  header{padding:28px 20px 8px;max-width:980px;margin:auto}
+  h1{margin:0;font-size:30px} h1 span{color:var(--accent)}
+  .sub{color:var(--muted);margin-top:4px}
+  main{max-width:980px;margin:auto;padding:16px 20px 48px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+        padding:18px;margin:14px 0}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  input,select,button{background:#0d141b;border:1px solid var(--line);color:var(--text);
+    border-radius:9px;padding:11px 13px;font-size:15px}
+  input{flex:1;min-width:220px}
+  button{background:var(--accent);color:#0b0f14;font-weight:700;border:none;cursor:pointer}
+  button.ghost{background:#0d141b;color:var(--text);border:1px solid var(--line);font-weight:600}
+  .chips button{padding:6px 12px;font-size:13px}
+  .muted{color:var(--muted);font-size:13px}
+  .scorewrap{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+  .gauge{width:150px;height:150px;border-radius:50%;display:grid;place-items:center;
+    background:conic-gradient(var(--c) calc(var(--v)*1%),#1c2833 0)}
+  .gauge div{width:118px;height:118px;border-radius:50%;background:var(--card);
+    display:grid;place-items:center;text-align:center}
+  .gauge b{font-size:34px;display:block;line-height:1}
+  .bar{height:9px;background:#1c2833;border-radius:5px;overflow:hidden;margin:4px 0 10px}
+  .bar i{display:block;height:100%;background:var(--warn)}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+  .stat b{font-size:19px;display:block}
+  code{color:var(--accent);word-break:break-all}
+  .err{color:var(--bad)} details{margin-top:8px} summary{cursor:pointer;color:var(--muted)}
+  footer{max-width:980px;margin:auto;padding:0 20px 30px;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+  <h1>🔭 Longtail <span>Scout</span></h1>
+  <p class="sub">Autonomous due-diligence agent for Solana tokens. Paste a mint
+  address or ticker — Scout pulls live onchain data, scores the risk with a
+  transparent formula, and writes a memo where every number names its source.
+  No invented figures, ever.</p>
+</header>
+<main>
+  <div class="card">
+    <div class="row">
+      <input id="q" placeholder="Mint address or ticker — e.g. BONK, WIF, or DezXAZ8z…">
+      <button id="go">Run due diligence</button>
+    </div>
+    <div class="row chips" style="margin-top:10px">
+      <button class="ghost" data-q="BONK">BONK</button>
+      <button class="ghost" data-q="WIF">WIF</button>
+      <button class="ghost" data-q="So11111111111111111111111111111111111111112">SOL</button>
+      <button class="ghost" data-q="EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v">USDC</button>
+    </div>
+    <details>
+      <summary>CoinGecko API key (optional, BYOK)</summary>
+      <p class="muted">With a key, Scout uses the CoinGecko API directly —
+      including Analyst-only top holders and mint/freeze authority checks.
+      Your key is sent per-request to this server, used once, never stored.
+      Without a key it falls back to the GeckoTerminal public API and says so.</p>
+      <div class="row">
+        <input id="key" type="password" placeholder="CG-…" autocomplete="off">
+        <select id="plan">
+          <option value="pro">Analyst / Pro</option>
+          <option value="demo">Demo</option>
+        </select>
+      </div>
+    </details>
+    <p id="status" class="muted"></p>
+  </div>
+
+  <div id="result"></div>
+
+  <div class="card">
+    <h3 style="margin-top:0">👁 Watchlist — the agent keeps checking</h3>
+    <p class="muted">Tokens you add are re-scored on an interval in this tab.
+    Scout flags score, price and liquidity changes since the last check.</p>
+    <div class="row">
+      <input id="watchq" placeholder="Add mint or ticker to watchlist">
+      <button class="ghost" id="watchadd">Add</button>
+      <button class="ghost" id="watchrun">Check all now</button>
+    </div>
+    <div id="watchlist" style="margin-top:10px"></div>
+  </div>
+</main>
+<footer>
+  Data by <a href="https://www.coingecko.com/en/api" style="color:var(--accent)">CoinGecko API</a>
+  · Risk score is computed by Longtail Scout (formula in the README), not a
+  CoinGecko field · Research tool, not financial advice.
+</footer>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmt$ = v => v == null || isNaN(v) ? "unavailable" :
+  "$" + Number(v).toLocaleString("en-US", {maximumFractionDigits: 0});
+const esc = s => String(s ?? "").replace(/[&<>"]/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+async function dd(q) {
+  const headers = {};
+  const key = $("#key").value.trim();
+  if (key) { headers["X-CoinGecko-Key"] = key; headers["X-CoinGecko-Plan"] = $("#plan").value; }
+  const r = await fetch("/api/dd?q=" + encodeURIComponent(q), {headers});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.detail || data.error || r.status);
+  return data;
+}
+
+function sparkline(canvas, ohlcv) {
+  if (!ohlcv || ohlcv.length < 2) return;
+  const closes = ohlcv.map(c => c[4]).reverse();
+  const ctx = canvas.getContext("2d"), W = canvas.width, H = canvas.height;
+  const min = Math.min(...closes), max = Math.max(...closes), pad = (max - min) * 0.1 || 1;
+  ctx.strokeStyle = closes.at(-1) >= closes[0] ? "#3fb950" : "#f85149";
+  ctx.lineWidth = 2; ctx.beginPath();
+  closes.forEach((v, i) => {
+    const x = i / (closes.length - 1) * (W - 8) + 4;
+    const y = H - 6 - (v - min + pad) / (max - min + 2 * pad) * (H - 12);
+    i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+  });
+  ctx.stroke();
+}
+
+let lastMemo = "", lastSymbol = "token";
+function render(d) {
+  lastMemo = d.memo; lastSymbol = d.token.symbol || "token";
+  const s = d.score, color = s.score < 25 ? "var(--good)" : s.score < 50
+    ? "var(--warn)" : "var(--bad)";
+  const parts = s.parts.map(p => `
+    <div><b>${esc(p.name)}</b> — ${p.points}/${p.max}
+      <span class="muted">${esc(p.evidence)}</span>
+      <div class="bar"><i style="width:${100 * p.points / p.max}%"></i></div></div>`).join("");
+  const pools = d.pools.map(p => `<tr><td>${esc(p.name)}</td>
+    <td>${fmt$(p.reserve_in_usd)}</td>
+    <td>${esc(p.price_change_percentage?.h24 ?? "—")}%</td>
+    <td>${esc((p.pool_created_at || "").slice(0, 10))}</td></tr>`).join("");
+  const holders = d.holders.length ? `<h3>Top holders</h3><table>
+    <tr><th>Wallet</th><th>% of supply</th></tr>${d.holders.map(h =>
+    `<tr><td><code>${esc((h.address || "").slice(0, 18))}…</code></td>
+     <td>${esc(h.percentage)}%</td></tr>`).join("")}</table>` : "";
+  const unavail = d.unavailable.length
+    ? `<p class="muted">Unavailable (not guessed): ${d.unavailable.map(esc).join("; ")}</p>` : "";
+  $("#result").innerHTML = `
+  <div class="card">
+    <div class="scorewrap">
+      <div class="gauge" style="--v:${s.score};--c:${color}">
+        <div><span><b>${s.score}</b>/100 risk<br>${esc(s.band)}</span></div>
+      </div>
+      <div>
+        <h2 style="margin:0">${esc(d.info.name || d.token.name || "")}
+          (${esc(d.token.symbol || "")})</h2>
+        <p class="muted" style="margin:4px 0">Mint <code>${esc(d.address)}</code><br>
+        Fetched ${esc(d.fetched_at)} · ${esc(d.source_label)}<br>
+        Score coverage: ${esc(s.coverage)}</p>
+        <div class="row">
+          <button class="ghost" id="export">⬇ Export memo (.md)</button>
+          <button class="ghost" id="addwatch">👁 Watch this token</button>
+        </div>
+      </div>
+      <canvas id="spark" width="300" height="90"></canvas>
+    </div>
+    <div class="grid" style="margin-top:14px">
+      <div class="stat"><span class="muted">Price</span><b>$${Number(d.token.price_usd).toPrecision(5)}</b></div>
+      <div class="stat"><span class="muted">FDV</span><b>${fmt$(d.token.fdv_usd)}</b></div>
+      <div class="stat"><span class="muted">Pool reserve</span><b>${fmt$(d.token.total_reserve_in_usd)}</b></div>
+      <div class="stat"><span class="muted">24h volume</span><b>${fmt$(d.token.volume_usd?.h24)}</b></div>
+    </div>
+    ${unavail}
+  </div>
+  <div class="card"><h3 style="margin-top:0">Risk score breakdown</h3>${parts}
+    <p class="muted">Formula documented in the README. Missing fields are
+    excluded and weights renormalised — never filled with guesses.</p></div>
+  <div class="card"><h3 style="margin-top:0">Top pools</h3>
+    <table><tr><th>Pool</th><th>Reserve</th><th>24h</th><th>Created</th></tr>${pools}</table>
+    ${holders}
+    <details><summary>Sources — endpoint behind every figure</summary>
+      ${Object.entries(d.sources).map(([k, v]) =>
+        `<p class="muted">${esc(k)}: <code>${esc(v)}</code></p>`).join("")}
+    </details>
+  </div>`;
+  sparkline($("#spark"), d.ohlcv);
+  $("#export").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([lastMemo], {type: "text/markdown"}));
+    a.download = `longtail-scout-${lastSymbol}-memo.md`; a.click();
+  };
+  $("#addwatch").onclick = () => addWatch(d.address);
+}
+
+async function run(q) {
+  $("#status").textContent = "Scout is gathering live onchain data…";
+  try { render(await dd(q)); $("#status").textContent = ""; }
+  catch (e) { $("#status").innerHTML = `<span class="err">Failed: ${esc(e.message)}</span>`; }
+}
+$("#go").onclick = () => run($("#q").value.trim());
+$("#q").onkeydown = e => { if (e.key === "Enter") run($("#q").value.trim()); };
+document.querySelectorAll(".chips button").forEach(b =>
+  b.onclick = () => { $("#q").value = b.dataset.q; run(b.dataset.q); });
+
+/* Watchlist: persisted locally, re-scored on demand / every 5 minutes. */
+const loadWatch = () => JSON.parse(localStorage.getItem("scout-watch") || "[]");
+const saveWatch = w => localStorage.setItem("scout-watch", JSON.stringify(w));
+function addWatch(q) {
+  if (!q) return;
+  const w = loadWatch();
+  if (!w.find(x => x.q === q)) { w.push({q}); saveWatch(w); }
+  drawWatch();
+}
+function drawWatch() {
+  $("#watchlist").innerHTML = loadWatch().map((x, i) => `
+    <div class="row" style="align-items:center;margin:6px 0">
+      <code style="flex:1">${esc(x.q)}</code>
+      <span>${x.last ? `risk <b>${x.last.score}</b> (${esc(x.last.band)}) · $${esc(x.last.price)}` : "not checked yet"}</span>
+      ${x.flag ? `<span class="err">⚠ ${esc(x.flag)}</span>` : ""}
+      <button class="ghost" data-del="${i}">✕</button>
+    </div>`).join("") || '<p class="muted">Watchlist is empty.</p>';
+  document.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    const w = loadWatch(); w.splice(+b.dataset.del, 1); saveWatch(w); drawWatch();
+  });
+}
+async function checkWatch() {
+  const w = loadWatch();
+  for (const x of w) {
+    try {
+      const d = await dd(x.q);
+      const now = {score: d.score.score, band: d.score.band, price: d.token.price_usd};
+      x.flag = x.last && (now.score !== x.last.score ||
+        Math.abs(now.price / x.last.price - 1) > 0.05)
+        ? `changed: score ${x.last.score}→${now.score}` : "";
+      x.last = now;
+    } catch (e) { x.flag = "check failed: " + e.message; }
+  }
+  saveWatch(w); drawWatch();
+}
+$("#watchadd").onclick = () => { addWatch($("#watchq").value.trim()); $("#watchq").value = ""; };
+$("#watchrun").onclick = checkWatch;
+setInterval(checkWatch, 5 * 60 * 1000);
+drawWatch();
+const startQ = new URLSearchParams(location.search).get("q");
+if (startQ) { $("#q").value = startQ; run(startQ); }
+</script>
+</body>
+</html>
