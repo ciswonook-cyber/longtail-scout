@@ -134,7 +134,7 @@ environment settings yourself; never commit a real key.
 
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/ciswonook-cyber/longtail-scout)
 
-Demo video (1:47): [`docs/demo.mp4`](docs/demo.mp4).
+Demo video (1:39): [`docs/demo.mp4`](docs/demo.mp4).
 
 ## Honest limits
 

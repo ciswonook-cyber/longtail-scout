@@ -22,7 +22,8 @@ authorities, GT Score, pool age, volume churn — formula in the README) and
 writes a memo with per-figure endpoint citations. Missing fields are reported
 as unavailable, never guessed. A watchlist mode re-checks tokens on an
 interval and flags score/price/liquidity changes. Read-only by design: no
-wallet connection, signature, or funds ever requested. Live examples:
+wallet connection, signature, or funds ever requested. Live examples (sample memos in docs/; scores move with live data —
+the demo recording shows BONK 31/100 MODERATE and MOG 58/100 HIGH):
 BONK 30/100 MODERATE, WIF 25/100 MODERATE, a same-day pump.fun token
 70/100 HIGH.
 
@@ -63,5 +64,5 @@ demo video (≤3 min). Do not submit until all three are live and checked.
 - [x] Test full CoinGecko path + top_holders with the Analyst key
 - [x] Push public GitHub repo (github.com/ciswonook-cyber/longtail-scout), verify README renders + screenshots load
 - [ ] Deploy live demo, verify from a clean browser
-- [x] Record demo video (docs/demo.mp4, 1:47) — upload still pending
+- [x] Record demo video (docs/demo.mp4, 1:39, approved by Cis 12 Dec) — upload still pending
 - [ ] Submit AI Agents track form with links above; screenshot confirmation
