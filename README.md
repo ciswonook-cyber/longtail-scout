@@ -61,6 +61,20 @@ BONK memo at **100/100 score weight from live fields**, including exact
 top-10 holder concentration (40.4%) from the Analyst-only
 `top_holders` endpoint — see `docs/sample-memo-bonk-coingecko.md`.
 
+### Validation (live, reproducible)
+
+`scripts/validate.py` scores two cohorts defined before looking at
+results, through the keyless public pipeline. Run 13 Dec 2026:
+**established tokens (n=10) median 34/100, range 15–61; brand-new
+thin-liquidity tokens from the newest pools, reserve < $50k (n=10)
+median 48/100, range 45–54 — 10/10 risky tokens score above the
+established median.** Full table with mints and coverage:
+[`docs/validation.md`](docs/validation.md). This validates separation
+between two live populations, not rug prediction; scores move with
+live data and the script re-runs end-to-end. Unit tests for score
+normalisation, band boundaries and RPC concentration (pool/vault
+exclusion): `python3 -m unittest discover -s tests` (9 tests).
+
 ## How CoinGecko API is used
 
 CoinGecko's onchain API (network `solana`) is the core data source. The
@@ -79,10 +93,16 @@ Auth: Analyst/Pro keys use `https://pro-api.coingecko.com/api/v3` with
 `x-cg-demo-api-key`. Responses are cached 120s to respect rate limits.
 
 **Keyless fallback:** with no key configured, Scout reads the same onchain
-dataset from the GeckoTerminal public API and labels every output as such
-(top holders then unavailable). This keeps the public demo working for
-anyone; judges can paste their own key in the UI (BYOK — sent per-request,
-never stored) or set it in `.env` for the full CoinGecko memo.
+dataset from the GeckoTerminal public API and labels every output as such.
+The Analyst-only fields don't disappear: exact holder concentration and
+mint/freeze authority are read directly from the public Solana JSON-RPC
+(`getTokenLargestAccounts` + `getAccountInfo`, DEX pool/vault accounts
+excluded from the concentration figure), so the score keeps its full
+100/100 weight with no key at all. Public RPCs throttle the largest-
+accounts call, so it is best-effort with endpoint rotation; the memo
+always states which source each figure came from. Judges can also paste
+their own key in the UI (BYOK — sent per-request, never stored) or set
+it in `.env` for the full CoinGecko memo.
 
 Data attribution: "Data by CoinGecko API" is shown in the UI footer and in
 every exported memo.
@@ -91,9 +111,13 @@ every exported memo.
 
 Everything Scout analyses is Solana-native: SPL token mints, Solana DEX
 pools (Orca, Meteora, Raydium, pump.fun…), Solana mint/freeze authorities,
-and Solana holder distribution — all via CoinGecko's `network=solana`
-onchain endpoints. The agent is read-only by design: it never asks for a
-wallet connection, signature or funds, which is the right posture for a
+and Solana holder distribution — via CoinGecko's `network=solana` onchain
+endpoints, plus direct read-only Solana JSON-RPC calls
+(`getTokenLargestAccounts`, `getTokenSupply`, `getAccountInfo`,
+`getMultipleAccounts`) for exact holder concentration with pool/vault
+accounts excluded and for mint/freeze authority straight from the mint
+account. The agent is read-only by design: it never asks for a wallet
+connection, signature or funds, which is the right posture for a
 due-diligence tool you point at untrusted tokens.
 
 ## Run it
@@ -121,7 +145,9 @@ Without a key it still runs end-to-end on the labelled keyless fallback.
 app/agent.py          agent core: gather → score → memo (+ CLI, watch mode)
 app/server.py         stdlib web server; key stays server-side, BYOK per-request
 app/static/index.html single-page UI (gauge, breakdown, pools, watchlist)
-docs/                 sample memos from live runs + screenshots
+scripts/validate.py   live scorer validation (established vs risky cohorts)
+tests/test_agent.py   unit tests: normalisation, bands, RPC concentration
+docs/                 sample memos, validation results + screenshots
 ```
 
 ## Deploy your own
@@ -140,9 +166,12 @@ Demo video (1:39): [`docs/demo.mp4`](docs/demo.mp4).
 
 - The score is a heuristic over market/security signals, not a safety
   guarantee; a low score never means "safe to buy".
-- Holder concentration uses the info endpoint's distribution when exact
-  top-holder wallets aren't available on the current plan.
-- Keyless mode is rate-limited by the public API; the 120s cache and
-  labelled fallback keep it usable.
+- Holder concentration prefers Analyst exact wallets, then Solana RPC
+  largest accounts (pool/vault excluded), then the info endpoint's
+  distribution; the memo names which one was used.
+- Keyless mode is rate-limited by the public APIs — public Solana RPCs
+  throttle `getTokenLargestAccounts` specifically, so that call is
+  best-effort with rotation/retry and coverage drops honestly (never
+  silently) when it fails. The 120s cache keeps repeat checks cheap.
 
 _Research tool, not financial advice. Data by CoinGecko API._

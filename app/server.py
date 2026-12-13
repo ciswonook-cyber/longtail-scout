@@ -37,6 +37,7 @@ def report_json(rep: scout.Report) -> dict:
                   "twitter_handle", "telegram_handle", "coingecko_coin_id")},
         "pools": rep.pools[:6],
         "holders": rep.holders[:10],
+        "rpc_security": rep.rpc_security,
         "ohlcv": rep.ohlcv,
         "sources": rep.sources,
         "unavailable": rep.unavailable,

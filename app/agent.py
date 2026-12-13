@@ -14,9 +14,13 @@ Primary: CoinGecko API (onchain endpoints, network=solana).
   - Analyst/Pro key  -> https://pro-api.coingecko.com/api/v3  (x-cg-pro-api-key)
   - Demo key         -> https://api.coingecko.com/api/v3      (x-cg-demo-api-key)
 Keyless fallback: GeckoTerminal public API (the public mirror of the same
-onchain dataset CoinGecko acquired). Used only when no key is configured,
-always labelled in the output, and missing the Analyst-only fields
-(top holders, security authorities). Add a key for the full memo.
+onchain dataset CoinGecko acquired). Used only when no key is configured
+and always labelled in the output. The Analyst-only fields (exact top
+holders, mint/freeze authority) are then read directly from the public
+Solana JSON-RPC (getTokenLargestAccounts + getAccountInfo), excluding
+DEX pool/vault accounts from the concentration figure — so the score
+keeps its full weight with no key at all. Override the RPC endpoint
+with SOLANA_RPC_URL.
 
 Usage
 -----
@@ -43,6 +47,24 @@ NETWORK = "solana"
 CG_PRO = "https://pro-api.coingecko.com/api/v3"
 CG_DEMO = "https://api.coingecko.com/api/v3"
 GT_PUBLIC = "https://api.geckoterminal.com/api/v2"
+SOLANA_RPC = os.environ.get("SOLANA_RPC_URL", "https://api.mainnet-beta.solana.com")
+# Free public endpoints rotated on 429/5xx (public RPCs rate-limit hard).
+SOLANA_RPC_FALLBACKS = [SOLANA_RPC, "https://solana-rpc.publicnode.com"]
+
+# DEX programs whose vault/authority accounts must not count as "holders":
+# a pool vault holding 40% of supply is liquidity, not whale concentration.
+DEX_PROGRAMS = {
+    "675kPX9MHTjS2zt1qfr1NYHuzeLXfQM9H24wFSUt1Mp8",  # Raydium AMM v4
+    "CAMMCzo5YL8w4VFF8KVHrK22GGUsp5VTaW7grrKgrWqK",  # Raydium CLMM
+    "CPMMoo8L3F4NbTegBCKVNunggL7H1ZpdTHKxQB5qKP1C",  # Raydium CPMM
+    "whirLbMiicVdio4qvUfM5KAg6Ct8VwpYzGff3uctyCc",   # Orca Whirlpool
+    "LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo",   # Meteora DLMM
+    "cpamdpZCGKUy5JxQXB4dcpGPiikHawvSWAd6mEn1sGG",   # Meteora DAMM v2
+    "Eo7WjKq67rjJQSZxS6z3YkapzY3eMj6X8BNX5EQVn5UaB",  # Meteora DAMM v1
+    "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P",   # pump.fun bonding curve
+    "pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA",   # PumpSwap
+    "1nc1nerator11111111111111111111111111111111",   # burn incinerator
+}
 
 # --------------------------------------------------------------------------
 # HTTP layer with a small on-disk-free TTL cache (demo keys are rate-limited)
@@ -132,7 +154,7 @@ class DataClient:
             "pro": "CoinGecko API (Analyst/Pro key)",
             "connector": "CoinGecko API (Analyst key via secure connector)",
             "demo": "CoinGecko API (Demo key)",
-            "keyless": "GeckoTerminal public API (keyless fallback — add a CoinGecko key for holders + security fields)",
+            "keyless": "GeckoTerminal public API + Solana RPC (keyless fallback)",
         }[self.plan]
 
     def _cg(self, path: str):
@@ -165,6 +187,123 @@ class DataClient:
 
 
 # --------------------------------------------------------------------------
+# Solana JSON-RPC (free, public): exact holder concentration + mint/freeze
+# authority without an Analyst key. Read-only calls only.
+# --------------------------------------------------------------------------
+def _rpc_batch(calls: list[tuple[str, list]]) -> list:
+    """One HTTP round-trip for several JSON-RPC calls. Returns result list
+    in call order; raises ApiError on transport/HTTP failure."""
+    payload = [{"jsonrpc": "2.0", "id": i, "method": m, "params": p}
+               for i, (m, p) in enumerate(calls)]
+    replies, last_err = None, None
+    for endpoint in SOLANA_RPC_FALLBACKS:
+        for attempt in range(2):
+            req = urllib.request.Request(
+                endpoint, data=json.dumps(payload).encode(),
+                headers={"Content-Type": "application/json"})
+            try:
+                with urllib.request.urlopen(req, timeout=25) as resp:
+                    replies = json.loads(resp.read().decode("utf-8"))
+                break
+            except urllib.error.HTTPError as e:
+                last_err = ApiError(e.code, e.read().decode(
+                    "utf-8", "replace")[:300], endpoint)
+                if e.code not in (429, 500, 502, 503):
+                    raise last_err from e
+                time.sleep(1.5 * (attempt + 1))
+            except (urllib.error.URLError, OSError) as e:
+                last_err = ApiError(0, str(e), endpoint)
+                time.sleep(1.5 * (attempt + 1))
+        if replies is not None:
+            break
+    if replies is None:
+        raise last_err or ApiError(0, "RPC unreachable", SOLANA_RPC)
+    by_id = {r.get("id"): r for r in replies} if isinstance(replies, list) else {}
+    out = []
+    for i in range(len(calls)):
+        r = by_id.get(i) or {}
+        if "error" in r:
+            raise ApiError(502, f"RPC {calls[i][0]}: {r['error']}", SOLANA_RPC)
+        out.append(r.get("result"))
+    return out
+
+
+def top10_concentration(accounts: list[dict], supply_ui: float) -> dict:
+    """Pure: accounts = [{address, owner, owner_program, ui_amount}].
+    Excludes DEX pool/vault + burn accounts, returns top-10 share of
+    supply among the remaining (real) holders."""
+    kept, excluded = [], []
+    for a in accounts:
+        if (a.get("owner") in DEX_PROGRAMS
+                or a.get("owner_program") in DEX_PROGRAMS):
+            excluded.append(a)
+        else:
+            kept.append(a)
+    kept.sort(key=lambda a: a.get("ui_amount") or 0, reverse=True)
+    top10 = (100 * sum(a.get("ui_amount") or 0 for a in kept[:10]) / supply_ui
+             if supply_ui and kept else None)
+    return {"top10_pct": top10, "holders": kept[:10],
+            "excluded_count": len(excluded),
+            "excluded_pct": (100 * sum(a.get("ui_amount") or 0
+                                       for a in excluded) / supply_ui
+                             if supply_ui else 0.0)}
+
+
+def solana_rpc_security(mint: str) -> dict:
+    """Holder concentration + mint/freeze authority straight from chain.
+    Authority/supply are cheap calls and always attempted; the largest-
+    accounts call is expensive and public RPCs throttle it, so it is
+    best-effort — its failure never loses the authority fields."""
+    supply, mint_info = _rpc_batch([
+        ("getTokenSupply", [mint]),
+        ("getAccountInfo", [mint, {"encoding": "jsonParsed"}]),
+    ])
+    supply_ui = _f((supply or {}).get("value", {}).get("uiAmount"))
+    parsed = (((mint_info or {}).get("value") or {}).get("data") or {}) \
+        .get("parsed", {}).get("info", {})
+    largest = None
+    for attempt in range(2):
+        try:
+            largest = _rpc_batch([("getTokenLargestAccounts", [mint])])[0]
+            break
+        except ApiError:
+            if attempt == 0:
+                time.sleep(4)  # public RPC throttles this call specifically
+    rows = (largest or {}).get("value") or []
+    accounts = []
+    if rows:
+        infos = _rpc_batch([("getMultipleAccounts",
+                             [[r["address"] for r in rows],
+                              {"encoding": "jsonParsed"}])])[0]
+        owners = []
+        for r, info in zip(rows, (infos or {}).get("value") or []):
+            p = ((info or {}).get("data") or {}).get("parsed", {}) \
+                .get("info", {})
+            owner = p.get("owner")
+            owners.append(owner)
+            accounts.append({"address": r["address"], "owner": owner,
+                             "ui_amount": _f(r.get("uiAmount"), 0) or 0})
+        # A vault's owner is a pool PDA; that PDA account is itself owned
+        # by the DEX program. Check the owners' owners to spot vaults.
+        known = [o for o in owners if o]
+        if known:
+            owner_infos = _rpc_batch([("getMultipleAccounts", [known, {}])])[0]
+            program_of = {o: (i or {}).get("owner") for o, i in
+                          zip(known, (owner_infos or {}).get("value") or [])}
+            for a in accounts:
+                a["owner_program"] = program_of.get(a.get("owner"))
+    conc = top10_concentration(accounts, supply_ui or 0)
+    return {
+        "top10_pct": conc["top10_pct"],
+        "excluded_count": conc["excluded_count"],
+        "excluded_pct": conc["excluded_pct"],
+        "mint_authority": parsed.get("mintAuthority"),
+        "freeze_authority": parsed.get("freezeAuthority"),
+        "supply_ui": supply_ui,
+    }
+
+
+# --------------------------------------------------------------------------
 # Agent: gather -> score -> memo
 # --------------------------------------------------------------------------
 def _f(v, default=None):
@@ -183,6 +322,7 @@ class Report:
     info: dict = field(default_factory=dict)
     pools: list = field(default_factory=list)
     holders: list = field(default_factory=list)
+    rpc_security: dict = field(default_factory=dict)
     ohlcv: list = field(default_factory=list)
     sources: dict = field(default_factory=dict)   # field -> endpoint label
     unavailable: list = field(default_factory=list)
@@ -212,9 +352,10 @@ def resolve_ticker(client: DataClient, query: str) -> str:
         mint = p["relationships"]["base_token"]["data"]["id"].split("_", 1)[1]
         if mint not in candidates:
             candidates.append(mint)
-    # Ticker clones fake deep pools. Verify each candidate mint against the
-    # token endpoint and keep the one with the largest real total reserve.
-    best, best_reserve = candidates[0], -1.0
+    # Ticker clones fake deep pools and even fake pool names. Verify each
+    # candidate mint against the token endpoint: the token's own symbol
+    # must match the query, then largest real total reserve wins.
+    best, best_key = candidates[0], (-1, -1.0)
     for mint in candidates[:5]:
         try:
             data, _ = client.fetch(
@@ -222,8 +363,10 @@ def resolve_ticker(client: DataClient, query: str) -> str:
                 f"/networks/{NETWORK}/tokens/{mint}")
             attrs = (data.get("data") or {}).get("attributes") or {}
             total = _f(attrs.get("total_reserve_in_usd"), 0) or 0
-            if total > best_reserve:
-                best, best_reserve = mint, total
+            symbol_match = int((attrs.get("symbol") or "").lower()
+                               == query.lower())
+            if (symbol_match, total) > best_key:
+                best, best_key = mint, (symbol_match, total)
         except ApiError:
             continue
     return best
@@ -271,8 +414,24 @@ def gather(client: DataClient, address: str) -> Report:
             rows = rows.get("attributes", {}).get("holders") or []
         rep.holders = rows
         rep.sources["holders"] = label
-    except ApiError as e:
-        rep.unavailable.append(f"top holders ({e.status}: Analyst plan or key required)")
+    except ApiError:
+        pass  # Solana RPC fallback below covers this without a key
+
+    # 3b) Solana RPC: exact concentration + authorities, free for everyone.
+    # Runs when Analyst holders are missing (or info lacked authorities).
+    if not rep.holders or "mint_authority" not in rep.info:
+        try:
+            rep.rpc_security = solana_rpc_security(address)
+            rep.sources["holders+authority"] = (
+                "Solana JSON-RPC getTokenLargestAccounts + getAccountInfo "
+                "(pool/vault accounts excluded)")
+            if not rep.holders and rep.rpc_security.get("top10_pct") is None:
+                rep.unavailable.append("holder concentration (RPC returned no supply)")
+        except ApiError as e:
+            has_dist = bool((rep.info.get("holders") or {})
+                            .get("distribution_percentage"))
+            if not rep.holders and not has_dist:
+                rep.unavailable.append(f"top holders (RPC fallback failed: {e.status})")
 
     # 4) daily candles of the deepest pool (price history)
     if rep.pools:
@@ -294,6 +453,13 @@ def gather(client: DataClient, address: str) -> Report:
 # computed from a named API field; missing data is excluded and the
 # remaining weights are renormalised, with the gap stated in the memo.
 # --------------------------------------------------------------------------
+def band_for(score) -> str:
+    if score is None:
+        return "UNKNOWN"
+    return ("LOW" if score < 25 else "MODERATE" if score < 50
+            else "HIGH" if score < 75 else "EXTREME")
+
+
 def risk_score(rep: Report) -> dict:
     t, info = rep.token, rep.info
     parts = []  # (name, points_earned, max_points, evidence)
@@ -322,6 +488,13 @@ def risk_score(rep: Report) -> dict:
         pts = 20 * max(0.0, min(1.0, (top10 - 10) / 70))
         parts.append(("Holder concentration", pts, 20,
                       f"top 10 holders control {top10:.1f}% of supply"))
+    elif rep.rpc_security.get("top10_pct") is not None:
+        top10 = rep.rpc_security["top10_pct"]
+        pts = 20 * max(0.0, min(1.0, (top10 - 10) / 70))
+        parts.append(("Holder concentration", pts, 20,
+                      f"top 10 non-pool holders control {top10:.1f}% of supply "
+                      f"(Solana RPC; {rep.rpc_security['excluded_count']} pool/vault "
+                      f"accounts holding {rep.rpc_security['excluded_pct']:.1f}% excluded)"))
     elif info.get("holders"):
         dist = info["holders"].get("distribution_percentage") or {}
         top10 = _f(dist.get("top_10"))
@@ -329,11 +502,15 @@ def risk_score(rep: Report) -> dict:
             pts = 20 * max(0.0, min(1.0, (top10 - 10) / 70))
             parts.append(("Holder concentration", pts, 20,
                           f"top 10 holders control {top10:.1f}% of supply (info distribution)"))
-    if "mint_authority" in info or "freeze_authority" in info:
-        # API returns "yes"/"no" (or an address on some plans)
+    rpc = rep.rpc_security
+    if ("mint_authority" in info or "freeze_authority" in info
+            or "mint_authority" in rpc):
+        # API returns "yes"/"no" (or an address on some plans); RPC returns
+        # the authority address or null when revoked.
         def active(v):
             return v not in (None, "", "no", "No", False)
-        mint, freeze = info.get("mint_authority"), info.get("freeze_authority")
+        mint = info.get("mint_authority", rpc.get("mint_authority"))
+        freeze = info.get("freeze_authority", rpc.get("freeze_authority"))
         pts = (10 if active(mint) else 0) + (10 if active(freeze) else 0)
         honeypot = info.get("is_honeypot")
         parts.append(("Mint/freeze authority", pts, 20,
@@ -363,10 +540,7 @@ def risk_score(rep: Report) -> dict:
     earned = sum(p[1] for p in parts)
     possible = sum(p[2] for p in parts)
     score = round(100 * earned / possible) if possible else None
-    band = ("LOW" if score is not None and score < 25 else
-            "MODERATE" if score is not None and score < 50 else
-            "HIGH" if score is not None and score < 75 else
-            "EXTREME" if score is not None else "UNKNOWN")
+    band = band_for(score)
     return {"score": score, "band": band, "parts": parts,
             "coverage": f"{possible}/100 weight from live fields"}
 
