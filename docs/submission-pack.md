@@ -63,6 +63,14 @@ demo video (≤3 min). Do not submit until all three are live and checked.
       (form closes 13 Dec 2026 06:59 WIB; submit deadline 16 Dec 06:59 WIB)
 - [x] Test full CoinGecko path + top_holders with the Analyst key
 - [x] Push public GitHub repo (github.com/ciswonook-cyber/longtail-scout), verify README renders + screenshots load
-- [ ] Deploy live demo, verify from a clean browser
+- [x] Deploy live demo https://longtail-scout.vercel.app (verified 14 Dec 2026: home 200, /api/health ok keyless, /api/dd?q=BONK 200 score 31 MODERATE)
 - [x] Record demo video (docs/demo.mp4, 1:39, approved by Cis 12 Dec) — upload still pending
 - [ ] Submit AI Agents track form with links above; screenshot confirmation
+
+## Final status 14 Dec 2026 23:27 WIB
+- Repo commit 944be1f, tests 9/9 OK, Vercel adapter ready (vercel.json + api/index.py).
+- BLOCKER: Vercel connector status still not_connected after Cis tap; deploy not yet live.
+- Pending: live URL, video upload link, Superteam submit (Cis word required).
+- Deadline: 16 Dec 2026 06:59 WIB.
+
+- Live demo: https://longtail-scout.vercel.app — keyless GeckoTerminal fallback + BYOK CoinGecko in UI. Video upload + submit pending Cis word.
